@@ -39,7 +39,7 @@ function loadConfig() {
     fireTvInput: 'InputHDMI1', // which TV input the Fire TV is plugged into
     volumeTarget: 'firetv',  // where volume buttons go: "firetv" | "roku" | "none"
     publicUrl: '',           // the bridge's https address, e.g. from Tailscale Funnel
-    webAppUrl: '',           // the Vercel address of the remote app
+    webAppUrl: 'https://couch-remote-chi.vercel.app', // the Vercel address of the remote app
   };
   cfg = { ...defaults, ...cfg };
   if (!cfg.key) {

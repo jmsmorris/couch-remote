@@ -60,7 +60,7 @@ Phones load the app over https, and Safari only lets an https page talk to https
    ```
    It prints an address like `https://laptop.tail1234.ts.net`. The first time, it gives you a link to
    approve Funnel for your account.
-3. Put that address in `bridge/config.json` as `publicUrl`, and the Vercel address as `webAppUrl`.
+3. Put that address in `bridge/config.json` as `publicUrl`. (`webAppUrl` already defaults to https://couch-remote-chi.vercel.app.)
 
 This also makes the remote work away from home. Nobody else can use it without the key.
 
