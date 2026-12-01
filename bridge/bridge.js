@@ -5,7 +5,8 @@
 //
 //   node bridge.js            start the bridge
 //   node bridge.js discover   find the Roku TV and Fire TV on your Wi-Fi
-//   node bridge.js pair       print the link that pairs a phone with this bridge
+//   node bridge.js pair [url] print the link that pairs a phone with this bridge
+//                             (url = the bridge's https address; saved for next time)
 //   node bridge.js apps       show which Fire TV apps the app buttons will open
 //   node bridge.js lights     pair with Philips Hue and list Hue rooms and Kasa devices
 //
@@ -477,7 +478,12 @@ async function discover() {
   if (rokus.length > 1 || fires.length > 1) console.log('More than one was found: put the right address in config.json yourself.');
 }
 
-function pairLink() {
+function pairLink(url) {
+  if (url) {
+    if (!/^https:\/\//.test(url)) { console.log('The bridge address must start with https://'); return; }
+    config.publicUrl = url.replace(/\/$/, '');
+    saveConfig(config);
+  }
   if (!config.publicUrl || !config.webAppUrl) {
     console.log('Set "publicUrl" (the bridge\'s https address) and "webAppUrl" (the Vercel address) in config.json first.');
     return;
@@ -493,7 +499,7 @@ const cmd = process.argv[2];
 if (cmd === 'discover') {
   discover().then(() => process.exit(0));
 } else if (cmd === 'pair') {
-  pairLink();
+  pairLink(process.argv[3]);
 } else if (cmd === 'lights') {
   lights.setup().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); });
 } else if (cmd === 'apps') {
