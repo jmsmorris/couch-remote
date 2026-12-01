@@ -7,6 +7,7 @@
 //   node bridge.js discover   find the Roku TV and Fire TV on your Wi-Fi
 //   node bridge.js pair       print the link that pairs a phone with this bridge
 //   node bridge.js apps       show which Fire TV apps the app buttons will open
+//   node bridge.js lights     pair with Philips Hue and list Hue rooms and Kasa devices
 //
 // No npm packages needed. Requires Node 18+ and the `adb` command
 // (Android platform-tools) for the Fire TV.
@@ -56,6 +57,7 @@ function saveConfig(cfg) {
 }
 
 const config = loadConfig();
+const lights = require('./lights')(config, saveConfig, MOCK);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------------ Roku ---
@@ -363,7 +365,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/api/status') {
       const [r, f] = await Promise.all([roku.info(), firetv.info()]);
-      return send(res, 200, { roku: r, firetv: f, volumeTarget: config.volumeTarget, fireTvInput: config.fireTvInput });
+      return send(res, 200, { roku: r, firetv: f, volumeTarget: config.volumeTarget, fireTvInput: config.fireTvInput, lightScenes: lights.sceneNames() });
     }
     if (req.method === 'POST' && url.pathname === '/api/press') {
       const { device, key } = await readJson(req);
@@ -381,6 +383,12 @@ const server = http.createServer(async (req, res) => {
       const { app } = await readJson(req);
       log('firetv', `open ${app}`);
       await Promise.all([firetv.launch(String(app)), showFireTv().catch(() => {})]);
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/lights') {
+      const { scene } = await readJson(req);
+      log('lights', String(scene));
+      await lights.runScene(String(scene));
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/scene') {
@@ -483,6 +491,8 @@ if (cmd === 'discover') {
   discover().then(() => process.exit(0));
 } else if (cmd === 'pair') {
   pairLink();
+} else if (cmd === 'lights') {
+  lights.setup().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); });
 } else if (cmd === 'apps') {
   (async () => {
     for (const [id, app] of Object.entries(FIRETV_APPS)) {

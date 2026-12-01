@@ -189,3 +189,9 @@ button { transition: transform .06s ease; }
 .device-status .s-bad { color: var(--bad); }
 
 [hidden] { display: none !important; }
+
+/* Lights */
+.lights { display: flex; align-items: center; gap: 10px; }
+.lights-label { color: var(--accent); display: grid; place-items: center; width: 28px; }
+.lights-buttons { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.lights-buttons .pill { padding: 0 8px; }

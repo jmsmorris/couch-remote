@@ -83,6 +83,28 @@ node bridge.js pair
 Send the printed link to each phone (e.g. AirDrop or iMessage to yourself), open it in Safari, then
 tap **Share → Add to Home Screen**. The link contains the key, so don't post it anywhere public.
 
+## Lights (Philips Hue and Kasa)
+
+```bash
+node bridge.js lights
+```
+
+Pairs with the Hue Bridge (press its button when asked) and lists Hue rooms/zones and Kasa devices.
+Then add scenes to `config.json` under `lights.scenes`; each one becomes a button in the app:
+
+```json
+"lights": {
+  "hueIp": "...", "hueUser": "...",
+  "scenes": {
+    "Dim": [ { "hue": "Living room", "brightness": 20 }, { "kasa": "192.168.1.60", "brightness": 20 } ],
+    "Off": [ { "hue": "Living room", "brightness": 0 },  { "kasa": "192.168.1.60", "brightness": 0 } ]
+  }
+}
+```
+
+Kasa support covers devices using Kasa's original local protocol. Newer Kasa devices that need a
+Kasa account login are not supported yet.
+
 ## config.json
 
 | Setting | Meaning |

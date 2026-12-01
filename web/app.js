@@ -76,6 +76,7 @@ async function refreshStatus() {
     if (!s.roku.ok) problems.push('TV');
     if (!s.firetv.ok) problems.push('Fire TV');
     setStatus(problems.length ? 'bad' : 'ok', problems.length ? `${problems.join(' & ')} not responding` : 'Connected');
+    renderLights(s.lightScenes || []);
     return s;
   } catch (e) {
     setStatus('bad', e.message.includes('key') ? 'Re-pair needed' : 'Bridge offline');
@@ -121,6 +122,21 @@ document.querySelectorAll('[data-app]').forEach((btn) => {
 document.querySelectorAll('[data-scene]').forEach((btn) => {
   btn.addEventListener('click', () => send('/api/scene', { scene: btn.dataset.scene }));
 });
+
+// ---- Light scenes (whatever is set up in the bridge's config.json) ----
+function renderLights(names) {
+  store.set('lightScenes', JSON.stringify(names));
+  const box = $('lightButtons');
+  box.replaceChildren(...names.map((name) => {
+    const b = document.createElement('button');
+    b.className = 'pill';
+    b.textContent = name;
+    b.addEventListener('click', () => send('/api/lights', { scene: name }));
+    return b;
+  }));
+  $('lights').hidden = names.length === 0;
+}
+try { renderLights(JSON.parse(store.get('lightScenes') || '[]')); } catch {}
 
 // ---- Fire TV / TV tabs ----
 function setTarget(t) {

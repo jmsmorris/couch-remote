@@ -80,6 +80,9 @@ node -e '
 sudo systemctl restart couch-remote
 echo "Bridge address: $PUBLIC_URL"
 
+say "Lights: pairing with Philips Hue and finding Kasa devices"
+(cd "$BRIDGE_DIR" && node bridge.js lights </dev/tty) || echo "Lights setup didn't finish; you can run it later with: cd $BRIDGE_DIR && node bridge.js lights"
+
 say "6/6  Checking it works"
 sleep 2
 if curl -fsS --max-time 20 "$PUBLIC_URL/health" >/dev/null; then

@@ -9,6 +9,8 @@
     "start": "node bridge.js",
     "discover": "node bridge.js discover",
     "pair": "node bridge.js pair",
+    "lights": "node bridge.js lights",
+    "apps": "node bridge.js apps",
     "mock": "MOCK=1 node bridge.js"
   }
 }
