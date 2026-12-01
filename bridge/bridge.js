@@ -266,6 +266,12 @@ const firetv = {
     const batch = this.queue.splice(0, 10);
     const started = Date.now();
     try {
+      if (monkey.send(batch.map((b) => b.code))) {
+        if (!MOCK) console.log(`           (Fire TV fast path, ${Date.now() - started} ms)`);
+        batch.forEach((b) => b.resolve());
+        return;
+      }
+      monkey.startSoon();
       const out = await this.run(`${this.keyCmd} ${batch.map((b) => b.code).join(' ')} 2>&1`);
       if (!MOCK) console.log(`           (Fire TV took ${Date.now() - started} ms)${out ? `  Fire TV said: ${out}` : ''}`);
       this.lastError = '';
@@ -324,6 +330,88 @@ const firetv = {
     }
   },
 };
+
+// ----------------------------------------------------- Fire TV fast keys ---
+// Android's "monkey" test tool can stay running on the Fire TV and accept key
+// presses over a socket, which avoids the ~1 second startup cost of
+// `input keyevent` on every press. If it isn't running, presses fall back to
+// `input keyevent` and the bridge restarts it in the background.
+// Turn off with "fireTvFastKeys": false in config.json.
+
+const MONKEY_PORT = 1080;   // on the Fire TV
+const MONKEY_LOCAL = 11080; // on this computer, forwarded by adb
+
+const monkey = {
+  proc: null,
+  sock: null,
+  starting: null,
+  lastFail: 0,
+
+  enabled() {
+    return !MOCK && config.fireTvFastKeys !== false && !!config.fireTvIp;
+  },
+
+  // Returns true if the presses were sent the fast way.
+  send(codes) {
+    if (!this.enabled() || !this.sock || this.sock.destroyed) return false;
+    try {
+      this.sock.write(codes.map((c) => `press ${c}\n`).join(''));
+      return true;
+    } catch {
+      this.down('write failed');
+      return false;
+    }
+  },
+
+  startSoon() {
+    if (!this.enabled() || this.starting || this.sock) return;
+    if (Date.now() - this.lastFail < 30000) return; // after a failed start, wait before retrying
+    this.starting = this.start()
+      .then(() => console.log('  Fire TV fast keys: on'))
+      .catch((e) => { this.lastFail = Date.now(); this.down(); console.log(`  Fire TV fast keys unavailable for now (${e.message}); using the slower method.`); })
+      .finally(() => { this.starting = null; });
+  },
+
+  async start() {
+    const serial = firetv.serial();
+    await firetv.ensureShell();
+    await firetv.run('pkill -f com.android.commands.monkey 2>/dev/null; true');
+    const proc = spawn('adb', ['-s', serial, 'shell', 'monkey', '--port', String(MONKEY_PORT),
+      '--ignore-crashes', '--ignore-timeouts', '--ignore-security-exceptions'], { stdio: 'ignore' });
+    proc.on('exit', () => { if (this.proc === proc) this.down('stopped'); });
+    proc.on('error', () => {});
+    this.proc = proc;
+    await sleep(2000); // give it time to start listening
+    const fwd = await adb(['-s', serial, 'forward', `tcp:${MONKEY_LOCAL}`, `tcp:${MONKEY_PORT}`]);
+    if (fwd.err) throw new Error(`adb forward failed: ${fwd.out}`);
+    const sock = await new Promise((resolve, reject) => {
+      const c = net.connect({ host: '127.0.0.1', port: MONKEY_LOCAL });
+      c.once('connect', () => resolve(c));
+      c.once('error', reject);
+    });
+    sock.setNoDelay(true);
+    sock.on('data', () => {});
+    sock.on('error', () => {});
+    sock.on('close', () => { if (this.sock === sock) this.down('connection closed'); });
+    // adb accepts the local connection even if nothing is listening on the
+    // Fire TV yet; in that case it closes straight away.
+    await sleep(500);
+    if (sock.destroyed) throw new Error('it closed the connection');
+    this.sock = sock;
+  },
+
+  down(why) {
+    const wasUp = !!this.sock;
+    if (this.sock) this.sock.destroy();
+    this.sock = null;
+    if (this.proc) this.proc.kill();
+    this.proc = null;
+    if (wasUp && why) console.log(`  Fire TV fast keys: ${why}; will restart on the next press.`);
+  },
+};
+
+process.on('SIGINT', () => { monkey.down(); process.exit(0); });
+process.on('SIGTERM', () => { monkey.down(); process.exit(0); });
 
 // ---------------------------------------------------------------- routing ---
 
@@ -552,7 +640,7 @@ if (cmd === 'discover') {
     console.log(`Couch Remote bridge listening on http://127.0.0.1:${config.port}${MOCK ? '  (MOCK mode: no real devices)' : ''}`);
     console.log(`  Roku TV: ${config.rokuIp || '(not set)'}   Fire TV: ${config.fireTvIp || '(not set)'}   volume -> ${config.volumeTarget}`);
     if (!MOCK && config.fireTvIp) firetv.ensureShell().then(
-      () => console.log('  Fire TV connected.'),
+      () => { console.log('  Fire TV connected.'); monkey.startSoon(); },
       (e) => console.log(`  Fire TV: ${e.message}`),
     );
   });

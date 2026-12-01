@@ -111,6 +111,7 @@ Kasa account login are not supported yet.
 |---|---|
 | `rokuIp` / `fireTvIp` | Device addresses on the home network |
 | `fireTvInput` | TV input the Fire TV is plugged into (`InputHDMI1` … `InputHDMI4`), used by "Watch Fire TV" |
+| `fireTvFastKeys` | `true` (default) keeps Android's "monkey" tool running on the Fire TV for near-instant presses; `false` uses the slower `input keyevent` only |
 | `volumeTarget` | Where volume buttons go: `firetv`, `roku` or `none` |
 | `key` | Shared secret; delete it and restart to generate a new one (then re-pair phones) |
 | `publicUrl` / `webAppUrl` | Used to build the pairing link |
