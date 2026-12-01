@@ -21,6 +21,16 @@ so keep the defaults and click Deploy.
 
 ## 2. Set up the bridge computer
 
+**Raspberry Pi (easiest):** flash Raspberry Pi OS Lite with Raspberry Pi Imager (set hostname
+`couch-remote`, turn on SSH, enter your Wi-Fi), boot it, then from a computer run
+`ssh <your-username>@couch-remote.local` and:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jmsmorris/couch-remote/main/bridge/install-pi.sh | bash
+```
+
+That does all of sections 2–4 below, including auto-start. The steps below are for any other computer.
+
 Any Mac, Windows or Linux computer (or Raspberry Pi) that stays on and is on the home Wi-Fi.
 
 1. **Install Node.js 18 or newer:** https://nodejs.org (LTS installer).
