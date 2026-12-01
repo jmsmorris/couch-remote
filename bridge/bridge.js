@@ -209,23 +209,14 @@ const firetv = {
     await this.pickKeyCommand();
   },
 
-  // Older Fire OS only has `input keyevent`, which starts a small Java program
-  // for every press (slow). Newer Fire OS also has `cmd input keyevent`, which
-  // talks to the system directly. Time both with a harmless key and use the faster.
+  // `input keyevent` always works but is slow on Fire TV (it starts a small
+  // Java program for every press). `cmd input keyevent` is much faster but on
+  // some Fire OS versions it reports success without pressing anything, and
+  // the bridge can't see the screen to tell. So the slow one is the default;
+  // set "fireTvKeyCommand": "cmd" in config.json once it's confirmed to work.
   async pickKeyCommand() {
-    const time = async (cmd) => {
-      const t = Date.now();
-      const out = await this.run(`${cmd} 0 2>&1; echo rc=$?`);
-      return /rc=0/.test(out) && !/unknown|error|not found|usage/i.test(out.replace(/rc=0/, '')) ? Date.now() - t : Infinity;
-    };
-    try {
-      const slow = await time('input keyevent');
-      const fast = await time('cmd input keyevent');
-      this.keyCmd = fast < slow ? 'cmd input keyevent' : 'input keyevent';
-      console.log(`  Fire TV key command: "${this.keyCmd}" (input: ${slow} ms, cmd input: ${fast === Infinity ? 'not available' : fast + ' ms'})`);
-    } catch (e) {
-      console.log(`  Fire TV key speed test skipped: ${e.message}`);
-    }
+    this.keyCmd = config.fireTvKeyCommand === 'cmd' ? 'cmd input keyevent' : 'input keyevent';
+    console.log(`  Fire TV key command: "${this.keyCmd}"${config.fireTvKeyCommand === 'cmd' ? '' : ' (set "fireTvKeyCommand": "cmd" in config.json to try the faster one)'}`);
   },
 
   onData(d) {
@@ -275,8 +266,8 @@ const firetv = {
     const batch = this.queue.splice(0, 10);
     const started = Date.now();
     try {
-      await this.run(`${this.keyCmd} ${batch.map((b) => b.code).join(' ')}`);
-      if (!MOCK) console.log(`           (Fire TV took ${Date.now() - started} ms)`);
+      const out = await this.run(`${this.keyCmd} ${batch.map((b) => b.code).join(' ')} 2>&1`);
+      if (!MOCK) console.log(`           (Fire TV took ${Date.now() - started} ms)${out ? `  Fire TV said: ${out}` : ''}`);
       this.lastError = '';
       batch.forEach((b) => b.resolve());
     } catch (e) {
