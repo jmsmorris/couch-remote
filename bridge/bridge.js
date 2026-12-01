@@ -174,9 +174,28 @@ const firetv = {
     if (state.out !== 'device') throw new Error(`Fire TV not ready: ${state.out}`);
   },
 
-  async ensureShell() {
-    if (this.shell) return;
-    await this.connect();
+  // Connect, and if adb has a stale "offline" connection (Fire TV slept or
+  // dropped off Wi-Fi), throw it away and connect fresh.
+  async connectFresh() {
+    try {
+      await this.connect();
+    } catch (e) {
+      if (/approved|not installed/.test(e.message)) throw e;
+      console.log(`  Fire TV: ${e.message}. Reconnecting...`);
+      await adb(['disconnect', this.serial()]);
+      await this.connect();
+    }
+  },
+
+  // Only one connection attempt at a time, however many presses arrive meanwhile.
+  ensureShell() {
+    if (this.shell) return Promise.resolve();
+    if (!this.starting) this.starting = this.startShell().finally(() => { this.starting = null; });
+    return this.starting;
+  },
+
+  async startShell() {
+    await this.connectFresh();
     const sh = spawn('adb', ['-s', this.serial(), 'shell'], { stdio: ['pipe', 'pipe', 'pipe'] });
     sh.stdout.on('data', (d) => this.onData(d));
     sh.stderr.on('data', (d) => this.onData(d));
