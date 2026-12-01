@@ -158,6 +158,9 @@ const firetv = {
   async connect() {
     const { err, out } = await adb(['connect', this.serial()]);
     if (err && err.code === 'ENOENT') throw new Error('The "adb" command is not installed on this computer (see bridge/README.md).');
+    if (/failed to authenticate|unauthorized/.test(out)) {
+      throw new Error('The Fire TV hasn\'t approved this computer yet. Switch the TV to the Fire TV, then look for "Allow USB debugging?", tick "Always allow from this computer" and press OK.');
+    }
     if (!/connected to/.test(out)) throw new Error(`Could not reach the Fire TV: ${out || err?.message}`);
     const state = await adb(['-s', this.serial(), 'get-state']);
     if (/unauthorized/.test(state.out)) {
