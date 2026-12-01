@@ -122,7 +122,10 @@
   <dialog class="sheet" id="settingsSheet">
     <form method="dialog" id="settingsForm">
       <h2>Settings</h2>
-      <p class="hint">The easiest way to set this up is to open the pairing link from the bridge on this phone. You can also paste the details here.</p>
+      <p class="hint">Open the pairing link on this device, or copy the link and paste it below.</p>
+      <label>Pairing link
+        <input id="setLink" type="url" placeholder="Paste the pairing link here" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
       <label>Bridge address
         <input id="setUrl" type="url" placeholder="https://your-laptop.tailnet.ts.net" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>

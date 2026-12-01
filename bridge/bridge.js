@@ -153,6 +153,7 @@ const firetv = {
   queue: [],
   busy: false,
   lastError: '',
+  keyCmd: 'input keyevent',
 
   serial() {
     if (!config.fireTvIp) throw new Error('Fire TV address not set. Run: node bridge.js discover');
@@ -186,6 +187,26 @@ const firetv = {
     });
     sh.on('error', () => {});
     this.shell = sh;
+    await this.pickKeyCommand();
+  },
+
+  // Older Fire OS only has `input keyevent`, which starts a small Java program
+  // for every press (slow). Newer Fire OS also has `cmd input keyevent`, which
+  // talks to the system directly. Time both with a harmless key and use the faster.
+  async pickKeyCommand() {
+    const time = async (cmd) => {
+      const t = Date.now();
+      const out = await this.run(`${cmd} 0 2>&1; echo rc=$?`);
+      return /rc=0/.test(out) && !/unknown|error|not found|usage/i.test(out.replace(/rc=0/, '')) ? Date.now() - t : Infinity;
+    };
+    try {
+      const slow = await time('input keyevent');
+      const fast = await time('cmd input keyevent');
+      this.keyCmd = fast < slow ? 'cmd input keyevent' : 'input keyevent';
+      console.log(`  Fire TV key command: "${this.keyCmd}" (input: ${slow} ms, cmd input: ${fast === Infinity ? 'not available' : fast + ' ms'})`);
+    } catch (e) {
+      console.log(`  Fire TV key speed test skipped: ${e.message}`);
+    }
   },
 
   onData(d) {
@@ -233,8 +254,10 @@ const firetv = {
     if (this.busy || !this.queue.length) return;
     this.busy = true;
     const batch = this.queue.splice(0, 10);
+    const started = Date.now();
     try {
-      await this.run(`input keyevent ${batch.map((b) => b.code).join(' ')}`);
+      await this.run(`${this.keyCmd} ${batch.map((b) => b.code).join(' ')}`);
+      if (!MOCK) console.log(`           (Fire TV took ${Date.now() - started} ms)`);
       this.lastError = '';
       batch.forEach((b) => b.resolve());
     } catch (e) {

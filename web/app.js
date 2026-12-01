@@ -30,21 +30,34 @@ let bridgeKey = store.get('bridgeKey');
 let target = store.get('target') || 'firetv';
 
 // ---- Pairing link: https://<app>/#pair=<base64url {"u": url, "k": key}> ----
-(function readPairLink() {
-  const m = location.hash.match(/pair=([\w-]+)/);
-  if (!m) return;
+// iOS gives a Home Screen app its own empty storage, separate from Safari. So in
+// Safari the pairing stays in the page address: "Add to Home Screen" then saves
+// it, and the Home Screen app pairs itself the first time it opens.
+const standalone = window.navigator.standalone === true ||
+  (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+
+function applyPairing(text) {
+  const m = String(text || '').match(/pair=([\w-]+)/);
+  if (!m) return false;
   try {
-    const json = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
-    const { u, k } = JSON.parse(json);
-    if (u && k) {
-      bridgeUrl = u; bridgeKey = k;
-      store.set('bridgeUrl', u); store.set('bridgeKey', k);
-      setTimeout(() => toast('Paired with your bridge', true), 300);
-    }
+    const { u, k } = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (!u || !k) return false;
+    bridgeUrl = u; bridgeKey = k;
+    store.set('bridgeUrl', u); store.set('bridgeKey', k);
+    return true;
   } catch {
-    setTimeout(() => toast('That pairing link looks broken'), 300);
+    return false;
   }
-  history.replaceState(null, '', location.pathname);
+}
+
+(function readPairLink() {
+  if (!/pair=/.test(location.hash)) return;
+  const ok = applyPairing(location.hash);
+  if (!ok) setTimeout(() => toast('That pairing link looks broken'), 300);
+  else if (standalone) setTimeout(() => toast('Paired with your bridge', true), 300);
+  else setTimeout(() => toast('Paired! Now tap Share, then "Add to Home Screen"', true), 300);
+  // Keep the pairing in the address in Safari so "Add to Home Screen" captures it.
+  if (standalone || !ok) history.replaceState(null, '', location.pathname);
 })();
 
 // ---- Talking to the bridge ----
@@ -184,7 +197,19 @@ $('keyboardForm').addEventListener('submit', (e) => {
 });
 
 // ---- Settings sheet ----
+// Pasting a pairing link into settings pairs straight away.
+$('setLink').addEventListener('input', () => {
+  if (applyPairing($('setLink').value)) {
+    $('setLink').value = '';
+    $('setUrl').value = bridgeUrl;
+    $('setKey').value = bridgeKey;
+    toast('Paired with your bridge', true);
+    refreshStatus().catch(() => {});
+  }
+});
+
 function openSettings() {
+  $('setLink').value = '';
   $('setUrl').value = bridgeUrl;
   $('setKey').value = bridgeKey;
   $('deviceStatus').innerHTML = '';
