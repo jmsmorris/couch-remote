@@ -6,6 +6,7 @@
 //   node bridge.js            start the bridge
 //   node bridge.js discover   find the Roku TV and Fire TV on your Wi-Fi
 //   node bridge.js pair       print the link that pairs a phone with this bridge
+//   node bridge.js apps       show which Fire TV apps the app buttons will open
 //
 // No npm packages needed. Requires Node 18+ and the `adb` command
 // (Android platform-tools) for the Fire TV.
@@ -62,7 +63,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ROKU_KEYS = {
   up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'Select',
-  back: 'Back', home: 'Home', menu: 'Info', replay: 'InstantReplay',
+  back: 'Back', home: 'Home', menu: 'Info', star: 'Info', replay: 'InstantReplay',
   play: 'Play', rew: 'Rev', ff: 'Fwd',
   volup: 'VolumeUp', voldown: 'VolumeDown', mute: 'VolumeMute',
   power: 'Power', poweron: 'PowerOn', poweroff: 'PowerOff',
@@ -89,6 +90,13 @@ const roku = {
   async text(str) {
     for (const ch of str) await this.post(`/keypress/Lit_${encodeURIComponent(ch)}`);
   },
+  // What the TV is showing, e.g. "tvinput.hdmi1" for HDMI 1.
+  async activeApp() {
+    if (MOCK) return 'tvinput.hdmi1';
+    const res = await fetch(this.base() + '/query/active-app', { signal: AbortSignal.timeout(2000) });
+    const xml = await res.text();
+    return ((xml.match(/<app[^>]*\bid="([^"]*)"/) || [])[1] || '').toLowerCase();
+  },
   async info() {
     if (MOCK) return { ok: true, name: 'Mock Roku TV', power: 'PowerOn' };
     try {
@@ -111,6 +119,16 @@ const FIRETV_KEYS = {
   play: 85, rew: 89, ff: 90,
   volup: 24, voldown: 25, mute: 164,
   power: 26, poweron: 224, poweroff: 223,
+};
+
+// Apps on the Fire TV. Each one is found by matching its package name against
+// what's installed, so sideloaded apps work without knowing the exact name.
+// Override with "apps": { "cbcgem": "exact.package.name" } in config.json.
+const FIRETV_APPS = {
+  oneclicktv: { name: '1ClickTV', match: /1click|oneclick/i },
+  cbcgem: { name: 'CBC Gem', match: /cbc/i },
+  appletv: { name: 'Apple TV', match: /^com\.apple\.atve/ },
+  smarttube: { name: 'SmartTube', match: /smarttube|teamsmart|liskovsoft/i },
 };
 
 function adb(args, timeout = 8000) {
@@ -219,6 +237,35 @@ const firetv = {
     }
   },
 
+  async packages() {
+    if (this._pkgs && Date.now() - this._pkgsAt < 10 * 60 * 1000) return this._pkgs;
+    const out = MOCK ? 'package:com.example.oneclicktv\npackage:ca.cbc.gem\npackage:com.apple.atve.amazon.appletv\npackage:com.teamsmart.videomanager.tv' : await this.run('pm list packages');
+    this._pkgs = out.split(/\s+/).filter((l) => l.startsWith('package:')).map((l) => l.slice(8));
+    this._pkgsAt = Date.now();
+    return this._pkgs;
+  },
+
+  async findApp(id) {
+    const app = FIRETV_APPS[id];
+    if (config.apps?.[id]) return config.apps[id];
+    if (!app) throw new Error(`Unknown app: ${id}`);
+    const matches = (await this.packages()).filter((p) => app.match.test(p));
+    if (!matches.length) throw new Error(`${app.name} doesn't seem to be installed on the Fire TV`);
+    // Prefer the shortest name, which skips helper packages like "...tv.service".
+    return matches.sort((a, b) => a.length - b.length)[0];
+  },
+
+  async launch(id) {
+    const pkg = await this.findApp(id);
+    const out = await this.run(
+      `input keyevent 224; monkey -p ${pkg} -c android.intent.category.LEANBACK_LAUNCHER -c android.intent.category.LAUNCHER 1 2>&1`,
+    );
+    if (/No activities found|monkey aborted/i.test(out || '')) {
+      this._pkgs = null;
+      throw new Error(`Couldn't open ${FIRETV_APPS[id]?.name || id} (${pkg})`);
+    }
+  },
+
   async text(str) {
     // `input text` needs spaces as %s and shell-special characters escaped.
     const safe = str.replace(/[^\w %.,@:/+-]/g, '').replace(/ /g, '%s');
@@ -249,14 +296,22 @@ function deviceFor(name) {
   throw new Error(`Unknown device: ${name}`);
 }
 
+// Turn the TV on and switch it to the Fire TV's input, skipping what's already done.
+async function showFireTv() {
+  if ((await roku.info()).power !== 'PowerOn') {
+    await roku.press('poweron');
+    await sleep(2500); // the TV ignores input changes while starting up
+  }
+  const want = 'tv' + config.fireTvInput.toLowerCase(); // "InputHDMI1" -> "tvinputhdmi1"
+  const now = await roku.activeApp().catch(() => '');
+  if (now.replace('.', '') !== want) await roku.press(config.fireTvInput);
+}
+
 const SCENES = {
   // Turn the TV on, switch to the Fire TV's input and wake the Fire TV.
   async 'watch-firetv'() {
-    const wasOff = (await roku.info()).power !== 'PowerOn';
-    await roku.press('poweron');
     firetv.press('poweron').catch(() => {});
-    if (wasOff) await sleep(2500); // the TV ignores input changes while starting up
-    await roku.press(config.fireTvInput);
+    await showFireTv();
   },
   async 'all-off'() {
     await firetv.press('poweroff').catch(() => {});
@@ -320,6 +375,12 @@ const server = http.createServer(async (req, res) => {
       const { device, text } = await readJson(req);
       log(device, `text "${text}"`);
       await deviceFor(device).text(String(text).slice(0, 200));
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/app') {
+      const { app } = await readJson(req);
+      log('firetv', `open ${app}`);
+      await Promise.all([firetv.launch(String(app)), showFireTv().catch(() => {})]);
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/scene') {
@@ -422,6 +483,15 @@ if (cmd === 'discover') {
   discover().then(() => process.exit(0));
 } else if (cmd === 'pair') {
   pairLink();
+} else if (cmd === 'apps') {
+  (async () => {
+    for (const [id, app] of Object.entries(FIRETV_APPS)) {
+      try { console.log(`  ${app.name.padEnd(10)} -> ${await firetv.findApp(id)}`); } catch (e) { console.log(`  ${app.name.padEnd(10)} -> ${e.message}`); }
+    }
+    console.log('\nAll apps installed by you:');
+    console.log((await firetv.run('pm list packages -3')).replace(/package:/g, '  '));
+    process.exit(0);
+  })().catch((e) => { console.error(e.message); process.exit(1); });
 } else {
   server.listen(config.port, process.env.HOST || '127.0.0.1', () => {
     console.log(`Couch Remote bridge listening on http://127.0.0.1:${config.port}${MOCK ? '  (MOCK mode: no real devices)' : ''}`);

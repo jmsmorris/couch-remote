@@ -125,6 +125,16 @@ svg {
 
 /* Key grids */
 .grid3, .volume { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.key.star { color: var(--accent); }
+
+/* App shortcuts */
+.apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.app {
+  height: 44px; border-radius: 12px; padding: 0 4px;
+  background: var(--surface); font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .key {
   height: 56px; border-radius: 14px; display: grid; place-items: center;
   background: var(--surface);

@@ -114,6 +114,10 @@ document.querySelectorAll('[data-key]').forEach((btn) => {
   }
 });
 
+document.querySelectorAll('[data-app]').forEach((btn) => {
+  btn.addEventListener('click', () => send('/api/app', { app: btn.dataset.app }));
+});
+
 document.querySelectorAll('[data-scene]').forEach((btn) => {
   btn.addEventListener('click', () => send('/api/scene', { scene: btn.dataset.scene }));
 });

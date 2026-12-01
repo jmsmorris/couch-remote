@@ -36,6 +36,13 @@
       </button>
     </section>
 
+    <section class="apps" aria-label="Open an app on the Fire TV">
+      <button class="app" data-app="oneclicktv">1ClickTV</button>
+      <button class="app" data-app="cbcgem">CBC Gem</button>
+      <button class="app" data-app="appletv">Apple TV</button>
+      <button class="app" data-app="smarttube">SmartTube</button>
+    </section>
+
     <div class="tabs" role="tablist">
       <button role="tab" class="tab" data-target="firetv" aria-selected="true">Fire TV</button>
       <button role="tab" class="tab" data-target="roku" aria-selected="false">TV</button>
@@ -62,10 +69,14 @@
       <button class="arrow down" data-key="down" data-repeat aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
     </section>
 
-    <section class="grid3">
+    <section class="grid4">
       <button class="key" data-key="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
       <button class="key" data-key="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
-      <button class="key" data-key="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <button class="key" data-key="menu" id="menuKey" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <button class="key star" data-device="roku" data-key="star" aria-label="TV options (star button)"><svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/></svg></button>
+    </section>
+
+    <section class="grid3">
       <button class="key" data-key="rew" data-repeat aria-label="Rewind"><svg viewBox="0 0 24 24"><path d="M11 19 2 12l9-7zM22 19l-9-7 9-7z"/></svg></button>
       <button class="key" data-key="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 4v16l9-8zM16 5v14M20 5v14"/></svg></button>
       <button class="key" data-key="ff" data-repeat aria-label="Fast forward"><svg viewBox="0 0 24 24"><path d="m13 19 9-7-9-7zM2 19l9-7-9-7z"/></svg></button>
