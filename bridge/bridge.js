@@ -83,6 +83,9 @@ const roku = {
   async post(pathname) {
     if (MOCK) return log('roku', pathname);
     const res = await fetch(this.base() + pathname, { method: 'POST', signal: AbortSignal.timeout(3000) });
+    if (res.status === 403) {
+      throw new Error('The TV is blocking remote control. On the TV: Settings > System > Advanced system settings > Control by mobile apps > Network access > Permissive.');
+    }
     if (!res.ok) throw new Error(`Roku TV answered ${res.status} for ${pathname}`);
   },
   async press(key) {

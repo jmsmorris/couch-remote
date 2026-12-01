@@ -56,7 +56,7 @@ Any Mac, Windows or Linux computer (or Raspberry Pi) that stays on and is on the
 ### TV settings to check
 
 - **Settings → System → Advanced system settings → Control by mobile apps → Network access:**
-  *Default* or *Permissive* (not *Disabled*).
+  *Permissive*. (*Limited* and *Disabled* block button presses, and some TVs block them on *Default* too: the bridge then reports "403".)
 - **Settings → System → Power → Fast TV start: On**. Without it the TV can't be turned on over Wi-Fi.
 
 ## 3. Give the bridge an https address (Tailscale Funnel, free)
