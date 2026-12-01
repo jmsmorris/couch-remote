@@ -1,0 +1,5 @@
+# Holds the bridge's secret key and home network addresses
+bridge/config.json
+node_modules/
+.vercel/
+.DS_Store

@@ -1,0 +1,14 @@
+{
+  "name": "couch-remote-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs at home and passes button presses to the Roku TV and Fire TV",
+  "main": "bridge.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node bridge.js",
+    "discover": "node bridge.js discover",
+    "pair": "node bridge.js pair",
+    "mock": "MOCK=1 node bridge.js"
+  }
+}

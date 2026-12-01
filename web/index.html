@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Couch Remote</title>
+  <meta name="theme-color" content="#0e0f12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Remote">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="remote" id="remote">
+    <header class="top">
+      <button class="status" id="status" aria-label="Connection status">
+        <span class="dot" id="statusDot"></span><span id="statusText">Not paired</span>
+      </button>
+      <button class="icon-btn" id="openSettings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </button>
+    </header>
+
+    <section class="scenes">
+      <button class="scene primary" data-scene="watch-firetv">
+        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M10 9.5v5l4-2.5z"/></svg>
+        Watch Fire TV
+      </button>
+      <button class="scene" data-scene="all-off">
+        <svg viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+        All off
+      </button>
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" class="tab" data-target="firetv" aria-selected="true">Fire TV</button>
+      <button role="tab" class="tab" data-target="roku" aria-selected="false">TV</button>
+    </div>
+
+    <section class="tv-extras" id="tvExtras" hidden>
+      <div class="row">
+        <button class="pill" data-device="roku" data-key="poweron">TV on</button>
+        <button class="pill" data-device="roku" data-key="poweroff">TV off</button>
+      </div>
+      <div class="row inputs">
+        <button class="pill" data-device="roku" data-key="input:HDMI1">HDMI 1</button>
+        <button class="pill" data-device="roku" data-key="input:HDMI2">HDMI 2</button>
+        <button class="pill" data-device="roku" data-key="input:HDMI3">HDMI 3</button>
+        <button class="pill" data-device="roku" data-key="input:Tuner">Antenna</button>
+      </div>
+    </section>
+
+    <section class="dpad" aria-label="Direction pad">
+      <button class="arrow up" data-key="up" data-repeat aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+      <button class="arrow left" data-key="left" data-repeat aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <button class="ok" data-key="ok" aria-label="OK">OK</button>
+      <button class="arrow right" data-key="right" data-repeat aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+      <button class="arrow down" data-key="down" data-repeat aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    </section>
+
+    <section class="grid3">
+      <button class="key" data-key="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button class="key" data-key="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
+      <button class="key" data-key="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <button class="key" data-key="rew" data-repeat aria-label="Rewind"><svg viewBox="0 0 24 24"><path d="M11 19 2 12l9-7zM22 19l-9-7 9-7z"/></svg></button>
+      <button class="key" data-key="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 4v16l9-8zM16 5v14M20 5v14"/></svg></button>
+      <button class="key" data-key="ff" data-repeat aria-label="Fast forward"><svg viewBox="0 0 24 24"><path d="m13 19 9-7-9-7zM2 19l9-7-9-7z"/></svg></button>
+    </section>
+
+    <section class="volume" aria-label="Volume">
+      <button class="key" data-device="sound" data-key="voldown" data-repeat aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 12h6"/></svg></button>
+      <button class="key" data-device="sound" data-key="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></svg></button>
+      <button class="key" data-device="sound" data-key="volup" data-repeat aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 12h6M19 9v6"/></svg></button>
+    </section>
+
+    <button class="type-btn" id="openKeyboard">
+      <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      Type text
+    </button>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="sheet" id="keyboardSheet">
+    <form method="dialog" id="keyboardForm">
+      <h2>Type on the <span id="kbTarget">Fire TV</span></h2>
+      <p class="hint">Open a search box on the TV first, then type here.</p>
+      <input id="kbInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. Bluey">
+      <div class="sheet-actions">
+        <button type="button" class="pill" id="kbCancel">Close</button>
+        <button type="submit" class="pill primary">Send</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="settingsSheet">
+    <form method="dialog" id="settingsForm">
+      <h2>Settings</h2>
+      <p class="hint">The easiest way to set this up is to open the pairing link from the bridge on this phone. You can also paste the details here.</p>
+      <label>Bridge address
+        <input id="setUrl" type="url" placeholder="https://your-laptop.tailnet.ts.net" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <label>Key
+        <input id="setKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <div class="device-status" id="deviceStatus"></div>
+      <div class="sheet-actions">
+        <button type="button" class="pill" id="setTest">Test</button>
+        <button type="button" class="pill" id="setClose">Close</button>
+        <button type="submit" class="pill primary">Save</button>
+      </div>
+      <p class="hint small">Tip: in Safari, tap Share, then "Add to Home Screen" so this opens like an app.</p>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

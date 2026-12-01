@@ -1,0 +1,434 @@
+#!/usr/bin/env node
+// Couch Remote bridge: runs on an always-on computer at home and turns
+// button presses from the web app into commands for the Roku TV (ECP over
+// HTTP) and the Fire TV Stick (ADB over the network).
+//
+//   node bridge.js            start the bridge
+//   node bridge.js discover   find the Roku TV and Fire TV on your Wi-Fi
+//   node bridge.js pair       print the link that pairs a phone with this bridge
+//
+// No npm packages needed. Requires Node 18+ and the `adb` command
+// (Android platform-tools) for the Fire TV.
+
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const dgram = require('dgram');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+
+const CONFIG_PATH = process.env.COUCH_REMOTE_CONFIG || path.join(__dirname, 'config.json');
+const MOCK = process.env.MOCK === '1';
+
+// ---------------------------------------------------------------- config ---
+
+function loadConfig() {
+  let cfg = {};
+  if (fs.existsSync(CONFIG_PATH)) {
+    cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+  }
+  const defaults = {
+    port: 8787,
+    key: '',                 // shared secret the phones send; generated on first run
+    rokuIp: '',              // e.g. "192.168.1.40"
+    fireTvIp: '',            // e.g. "192.168.1.41"
+    fireTvInput: 'InputHDMI1', // which TV input the Fire TV is plugged into
+    volumeTarget: 'firetv',  // where volume buttons go: "firetv" | "roku" | "none"
+    publicUrl: '',           // the bridge's https address, e.g. from Tailscale Funnel
+    webAppUrl: '',           // the Vercel address of the remote app
+  };
+  cfg = { ...defaults, ...cfg };
+  if (!cfg.key) {
+    cfg.key = crypto.randomBytes(24).toString('base64url');
+    saveConfig(cfg);
+    console.log(`Created ${CONFIG_PATH} with a new secret key.`);
+  }
+  return cfg;
+}
+
+function saveConfig(cfg) {
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n');
+}
+
+const config = loadConfig();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------------ Roku ---
+// Roku External Control Protocol: https://developer.roku.com/docs/developer-program/dev-tools/external-control-api.md
+
+const ROKU_KEYS = {
+  up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'Select',
+  back: 'Back', home: 'Home', menu: 'Info', replay: 'InstantReplay',
+  play: 'Play', rew: 'Rev', ff: 'Fwd',
+  volup: 'VolumeUp', voldown: 'VolumeDown', mute: 'VolumeMute',
+  power: 'Power', poweron: 'PowerOn', poweroff: 'PowerOff',
+  'input:HDMI1': 'InputHDMI1', 'input:HDMI2': 'InputHDMI2',
+  'input:HDMI3': 'InputHDMI3', 'input:HDMI4': 'InputHDMI4',
+  'input:Tuner': 'InputTuner', 'input:AV1': 'InputAV1',
+};
+
+const roku = {
+  base() {
+    if (!config.rokuIp) throw new Error('Roku TV address not set. Run: node bridge.js discover');
+    return `http://${config.rokuIp}:8060`;
+  },
+  async post(pathname) {
+    if (MOCK) return log('roku', pathname);
+    const res = await fetch(this.base() + pathname, { method: 'POST', signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`Roku TV answered ${res.status} for ${pathname}`);
+  },
+  async press(key) {
+    const k = ROKU_KEYS[key] || (/^Input\w+$/.test(key) ? key : null);
+    if (!k) throw new Error(`Unknown Roku key: ${key}`);
+    await this.post(`/keypress/${k}`);
+  },
+  async text(str) {
+    for (const ch of str) await this.post(`/keypress/Lit_${encodeURIComponent(ch)}`);
+  },
+  async info() {
+    if (MOCK) return { ok: true, name: 'Mock Roku TV', power: 'PowerOn' };
+    try {
+      const res = await fetch(this.base() + '/query/device-info', { signal: AbortSignal.timeout(2000) });
+      const xml = await res.text();
+      const tag = (t) => (xml.match(new RegExp(`<${t}>([^<]*)</${t}>`)) || [])[1];
+      return { ok: true, name: tag('user-device-name') || tag('friendly-device-name') || 'Roku TV', power: tag('power-mode') };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+};
+
+// --------------------------------------------------------------- Fire TV ---
+// Android keycodes sent with `input keyevent` over a persistent `adb shell`.
+
+const FIRETV_KEYS = {
+  up: 19, down: 20, left: 21, right: 22, ok: 23,
+  back: 4, home: 3, menu: 82,
+  play: 85, rew: 89, ff: 90,
+  volup: 24, voldown: 25, mute: 164,
+  power: 26, poweron: 224, poweroff: 223,
+};
+
+function adb(args, timeout = 8000) {
+  return new Promise((resolve) => {
+    execFile('adb', args, { timeout }, (err, stdout, stderr) => {
+      resolve({ err, out: `${stdout || ''}${stderr || ''}`.trim() });
+    });
+  });
+}
+
+const firetv = {
+  shell: null,
+  buffer: '',
+  waiters: new Map(),
+  seq: 0,
+  queue: [],
+  busy: false,
+  lastError: '',
+
+  serial() {
+    if (!config.fireTvIp) throw new Error('Fire TV address not set. Run: node bridge.js discover');
+    return `${config.fireTvIp}:5555`;
+  },
+
+  async connect() {
+    const { err, out } = await adb(['connect', this.serial()]);
+    if (err && err.code === 'ENOENT') throw new Error('The "adb" command is not installed on this computer (see bridge/README.md).');
+    if (!/connected to/.test(out)) throw new Error(`Could not reach the Fire TV: ${out || err?.message}`);
+    const state = await adb(['-s', this.serial(), 'get-state']);
+    if (/unauthorized/.test(state.out)) {
+      throw new Error('The Fire TV is asking for permission. On the TV, tick "Always allow from this computer" and press OK, then try again.');
+    }
+    if (state.out !== 'device') throw new Error(`Fire TV not ready: ${state.out}`);
+  },
+
+  async ensureShell() {
+    if (this.shell) return;
+    await this.connect();
+    const sh = spawn('adb', ['-s', this.serial(), 'shell'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    sh.stdout.on('data', (d) => this.onData(d));
+    sh.stderr.on('data', (d) => this.onData(d));
+    sh.on('exit', () => {
+      if (this.shell === sh) this.shell = null;
+      for (const [, w] of this.waiters) w.reject(new Error('Lost the connection to the Fire TV'));
+      this.waiters.clear();
+    });
+    sh.on('error', () => {});
+    this.shell = sh;
+  },
+
+  onData(d) {
+    this.buffer += d.toString();
+    let m;
+    while ((m = this.buffer.match(/__DONE_(\d+)__/))) {
+      const id = Number(m[1]);
+      const before = this.buffer.slice(0, m.index);
+      this.buffer = this.buffer.slice(m.index + m[0].length);
+      const w = this.waiters.get(id);
+      if (w) { this.waiters.delete(id); w.resolve(before.trim()); }
+    }
+  },
+
+  async run(cmd) {
+    if (MOCK) return log('firetv', cmd);
+    await this.ensureShell();
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiters.delete(id);
+        this.shell?.kill();
+        reject(new Error('The Fire TV did not respond in time'));
+      }, 8000);
+      this.waiters.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+      this.shell.stdin.write(`${cmd}; echo __DONE_${id}__\n`);
+    });
+  },
+
+  // `input keyevent` is slow on Fire TV (it starts a small Java program each
+  // time), so presses that arrive while one is running are batched together.
+  press(key) {
+    const code = FIRETV_KEYS[key];
+    if (code === undefined) return Promise.reject(new Error(`Unknown Fire TV key: ${key}`));
+    return new Promise((resolve, reject) => {
+      this.queue.push({ code, resolve, reject });
+      this.drain();
+    });
+  },
+
+  async drain() {
+    if (this.busy || !this.queue.length) return;
+    this.busy = true;
+    const batch = this.queue.splice(0, 10);
+    try {
+      await this.run(`input keyevent ${batch.map((b) => b.code).join(' ')}`);
+      this.lastError = '';
+      batch.forEach((b) => b.resolve());
+    } catch (e) {
+      this.lastError = e.message;
+      batch.forEach((b) => b.reject(e));
+    } finally {
+      this.busy = false;
+      this.drain();
+    }
+  },
+
+  async text(str) {
+    // `input text` needs spaces as %s and shell-special characters escaped.
+    const safe = str.replace(/[^\w %.,@:/+-]/g, '').replace(/ /g, '%s');
+    if (safe) await this.run(`input text '${safe}'`);
+  },
+
+  async info() {
+    if (MOCK) return { ok: true };
+    try {
+      await this.ensureShell();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+};
+
+// ---------------------------------------------------------------- routing ---
+
+function deviceFor(name) {
+  if (name === 'roku') return roku;
+  if (name === 'firetv') return firetv;
+  if (name === 'sound') {
+    if (config.volumeTarget === 'roku') return roku;
+    if (config.volumeTarget === 'firetv') return firetv;
+    throw new Error('Volume control is not set up yet.');
+  }
+  throw new Error(`Unknown device: ${name}`);
+}
+
+const SCENES = {
+  // Turn the TV on, switch to the Fire TV's input and wake the Fire TV.
+  async 'watch-firetv'() {
+    const wasOff = (await roku.info()).power !== 'PowerOn';
+    await roku.press('poweron');
+    firetv.press('poweron').catch(() => {});
+    if (wasOff) await sleep(2500); // the TV ignores input changes while starting up
+    await roku.press(config.fireTvInput);
+  },
+  async 'all-off'() {
+    await firetv.press('poweroff').catch(() => {});
+    await roku.press('poweroff');
+  },
+};
+
+function log(device, what) {
+  console.log(`${new Date().toLocaleTimeString()}  ${device.padEnd(6)} ${what}`);
+}
+
+// ------------------------------------------------------------ HTTP server ---
+
+function send(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+function authorized(req) {
+  const given = Buffer.from((req.headers.authorization || '').replace(/^Bearer /, ''));
+  const want = Buffer.from(config.key);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => {
+      data += c;
+      if (data.length > 4096) { reject(new Error('Request too large')); req.destroy(); }
+    });
+    req.on('end', () => {
+      try { resolve(data ? JSON.parse(data) : {}); } catch { reject(new Error('Bad JSON')); }
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+  const url = new URL(req.url, 'http://bridge');
+  if (url.pathname === '/health') return send(res, 200, { ok: true, app: 'couch-remote' });
+  if (!authorized(req)) return send(res, 401, { error: 'Wrong or missing key. Re-pair this phone.' });
+
+  try {
+    if (req.method === 'GET' && url.pathname === '/api/status') {
+      const [r, f] = await Promise.all([roku.info(), firetv.info()]);
+      return send(res, 200, { roku: r, firetv: f, volumeTarget: config.volumeTarget, fireTvInput: config.fireTvInput });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/press') {
+      const { device, key } = await readJson(req);
+      log(device, key);
+      await deviceFor(device).press(String(key));
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/text') {
+      const { device, text } = await readJson(req);
+      log(device, `text "${text}"`);
+      await deviceFor(device).text(String(text).slice(0, 200));
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/scene') {
+      const { scene } = await readJson(req);
+      if (!SCENES[scene]) return send(res, 404, { error: `Unknown scene: ${scene}` });
+      log('scene', scene);
+      await SCENES[scene]();
+      return send(res, 200, { ok: true });
+    }
+    send(res, 404, { error: 'Not found' });
+  } catch (e) {
+    console.error(`  ! ${e.message}`);
+    send(res, 502, { error: e.message });
+  }
+});
+
+// -------------------------------------------------------------- discovery ---
+
+function findRokus(ms = 3000) {
+  return new Promise((resolve) => {
+    const found = new Set();
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('message', (msg) => {
+      const loc = msg.toString().match(/LOCATION:\s*http:\/\/([\d.]+):8060/i);
+      if (loc) found.add(loc[1]);
+    });
+    sock.on('error', () => resolve([...found]));
+    sock.bind(() => {
+      const q = 'M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: "ssdp:discover"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n';
+      for (let i = 0; i < 3; i++) setTimeout(() => sock.send(q, 1900, '239.255.255.250'), i * 400);
+    });
+    setTimeout(() => { sock.close(); resolve([...found]); }, ms);
+  });
+}
+
+function portOpen(host, port, ms = 500) {
+  return new Promise((resolve) => {
+    const s = net.connect({ host, port });
+    const done = (ok) => { s.destroy(); resolve(ok); };
+    s.setTimeout(ms, () => done(false));
+    s.on('connect', () => done(true));
+    s.on('error', () => done(false));
+  });
+}
+
+async function findAdbDevices() {
+  const hosts = [];
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' || a.internal || !/^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address)) continue;
+      const prefix = a.address.split('.').slice(0, 3).join('.');
+      for (let i = 1; i < 255; i++) hosts.push(`${prefix}.${i}`);
+    }
+  }
+  const found = [];
+  for (let i = 0; i < hosts.length; i += 64) {
+    const chunk = hosts.slice(i, i + 64);
+    const res = await Promise.all(chunk.map((h) => portOpen(h, 5555)));
+    chunk.forEach((h, j) => res[j] && found.push(h));
+  }
+  return found;
+}
+
+async function discover() {
+  console.log('Looking for a Roku TV (3 seconds)...');
+  const rokus = await findRokus();
+  for (const ip of rokus) {
+    config.rokuIp = ip;
+    const i = await roku.info();
+    console.log(`  Roku: ${ip}  ${i.name || ''}`);
+  }
+  if (!rokus.length) console.log('  None found. Check the TV is on and on the same Wi-Fi as this computer.');
+
+  console.log('Looking for a Fire TV with ADB debugging on (about 10 seconds)...');
+  const fires = await findAdbDevices();
+  fires.forEach((ip) => console.log(`  Fire TV (or other ADB device): ${ip}`));
+  if (!fires.length) console.log('  None found. On the Fire TV: Settings > My Fire TV > Developer Options > ADB Debugging = ON.');
+
+  if (rokus.length === 1) config.rokuIp = rokus[0];
+  if (fires.length === 1) config.fireTvIp = fires[0];
+  saveConfig(config);
+  console.log(`\nSaved to ${CONFIG_PATH}:  rokuIp=${config.rokuIp || '(not set)'}  fireTvIp=${config.fireTvIp || '(not set)'}`);
+  if (rokus.length > 1 || fires.length > 1) console.log('More than one was found: put the right address in config.json yourself.');
+}
+
+function pairLink() {
+  if (!config.publicUrl || !config.webAppUrl) {
+    console.log('Set "publicUrl" (the bridge\'s https address) and "webAppUrl" (the Vercel address) in config.json first.');
+    return;
+  }
+  const blob = Buffer.from(JSON.stringify({ u: config.publicUrl.replace(/\/$/, ''), k: config.key })).toString('base64url');
+  console.log('\nOpen this link on each phone to pair it with the bridge (keep it private; it contains the key):\n');
+  console.log(`  ${config.webAppUrl.replace(/\/$/, '')}/#pair=${blob}\n`);
+}
+
+// ------------------------------------------------------------------ main ---
+
+const cmd = process.argv[2];
+if (cmd === 'discover') {
+  discover().then(() => process.exit(0));
+} else if (cmd === 'pair') {
+  pairLink();
+} else {
+  server.listen(config.port, process.env.HOST || '127.0.0.1', () => {
+    console.log(`Couch Remote bridge listening on http://127.0.0.1:${config.port}${MOCK ? '  (MOCK mode: no real devices)' : ''}`);
+    console.log(`  Roku TV: ${config.rokuIp || '(not set)'}   Fire TV: ${config.fireTvIp || '(not set)'}   volume -> ${config.volumeTarget}`);
+    if (!MOCK && config.fireTvIp) firetv.ensureShell().then(
+      () => console.log('  Fire TV connected.'),
+      (e) => console.log(`  Fire TV: ${e.message}`),
+    );
+  });
+}
