@@ -49,21 +49,31 @@ svg {
 .remote {
   max-width: 420px;
   margin: 0 auto;
+  min-height: 100vh;
   min-height: 100dvh;
   padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 20px);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: 100%;
+  grid-gap: 12px;
+  align-content: start;
+  /* d-pad: as big as fits, but never below 220px */
+  --pad: min(calc(100vw - 32px), 300px, max(220px, calc(100vh - 590px)));
 }
+@supports (height: 1dvh) {
+  .remote { --pad: min(calc(100vw - 32px), 300px, max(220px, calc(100dvh - 590px))); }
+}
+.col { display: grid; grid-template-columns: 100%; grid-gap: 12px; align-content: start; min-width: 0; }
+.top-actions { display: flex; }
+.top-actions > * + * { margin-left: 4px; }
 
 /* Header */
 .top { display: flex; justify-content: space-between; align-items: center; }
 .status {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center;
   padding: 8px 12px; border-radius: 999px;
   background: var(--surface); color: var(--muted); font-size: 14px;
 }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot { margin-right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .dot.off { background: var(--bad); }
 .icon-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
@@ -72,9 +82,10 @@ svg {
 /* Scenes */
 .scenes { display: grid; grid-template-columns: 1.6fr 1fr; gap: 10px; }
 .scene {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  height: 52px; border-radius: 14px; background: var(--surface); font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+  height: 50px; border-radius: 14px; background: var(--surface); font-weight: 600;
 }
+.scene svg { margin-right: 8px; }
 .scene.primary { background: var(--accent); color: var(--accent-ink); }
 .scene svg { width: 20px; height: 20px; }
 
@@ -87,7 +98,7 @@ svg {
 .tab[aria-selected="true"] { background: var(--surface-2); color: var(--text); }
 
 /* TV extras */
-.tv-extras { display: flex; flex-direction: column; gap: 8px; }
+.tv-extras { display: grid; grid-gap: 8px; }
 .row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .row.inputs { grid-template-columns: repeat(4, 1fr); }
 .pill {
@@ -99,8 +110,8 @@ svg {
 /* D-pad */
 .dpad {
   position: relative;
-  width: min(100%, 300px, 36dvh);
-  aspect-ratio: 1;
+  width: var(--pad);
+  height: var(--pad);
   margin: 4px auto;
   border-radius: 50%;
   background: var(--surface);
@@ -116,7 +127,7 @@ svg {
 .arrow.left { left: 0; top: 33.5%; }
 .arrow.right { right: 0; top: 33.5%; }
 .ok {
-  position: absolute; inset: 30%;
+  position: absolute; top: 30%; right: 30%; bottom: 30%; left: 30%;
   border-radius: 50%;
   background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, .35);
@@ -136,16 +147,11 @@ svg {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .key {
-  height: 56px; border-radius: 14px; display: grid; place-items: center;
+  height: 54px; border-radius: 14px; display: grid; place-items: center;
   background: var(--surface);
 }
 .volume .key { background: var(--surface-2); }
 
-.type-btn {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  height: 48px; border-radius: 14px; color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
 
 /* Press feedback */
 .pressed, button:active:not(.tab) { background: var(--surface-press) !important; transform: scale(.97); }
@@ -182,7 +188,8 @@ button { transition: transform .06s ease; }
   border-radius: 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); font-size: 16px;
 }
-.sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.sheet-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.sheet-actions > * + * { margin-left: 8px; }
 .device-status { font-size: 14px; color: var(--muted); }
 .device-status div { padding: 4px 0; }
 .device-status .s-ok { color: var(--ok); }
@@ -191,7 +198,57 @@ button { transition: transform .06s ease; }
 [hidden] { display: none !important; }
 
 /* Lights */
-.lights { display: flex; align-items: center; gap: 10px; }
+.lights { display: grid; grid-template-columns: 28px 1fr; grid-gap: 10px; align-items: center; }
 .lights-label { color: var(--accent); display: grid; place-items: center; width: 28px; }
-.lights-buttons { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.lights-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .lights-buttons .pill { padding: 0 8px; }
+
+/* Pop-up sheets on Safari without <dialog> support (before iOS 15.4) */
+dialog:not([open]) { display: none; }
+.sheet.fallback[open] {
+  display: block; position: fixed; z-index: 10;
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6);
+}
+
+/* ---------- iPad / tablet ---------- */
+/* Two columns in both orientations: status, scenes, apps, lights and TV
+   controls on the left; the d-pad and playback keys on the right. The d-pad
+   shrinks to fit the screen height so nothing ever needs scrolling. */
+@media (min-width: 700px) {
+  html, body { font-size: 18px; }
+  .remote {
+    max-width: 1180px;
+    min-height: 100vh;
+    padding: calc(env(safe-area-inset-top) + 24px) 32px calc(env(safe-area-inset-bottom) + 24px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-gap: 16px 40px;
+    align-content: center;
+    --pad: min(calc(50vw - 90px), 440px, calc(100vh - 330px));
+  }
+  .top { grid-column: 1; grid-row: 1; }
+  .col-controls { grid-column: 1; grid-row: 2; align-self: start; }
+  .col-pad { grid-column: 2; grid-row: 1 / span 2; align-content: center; }
+  .col { grid-gap: 16px; }
+  .scene { height: 68px; font-size: 19px; border-radius: 18px; }
+  .scene svg { width: 24px; height: 24px; }
+  .apps { grid-template-columns: repeat(2, 1fr); grid-gap: 12px; }
+  .tab { height: 52px; font-size: 18px; }
+  .tabs { border-radius: 16px; }
+  .pill, .app { height: 58px; font-size: 17px; border-radius: 14px; }
+  .key { height: 72px; border-radius: 18px; }
+  .key svg { width: 30px; height: 30px; }
+  .arrow svg { width: 40px; height: 40px; }
+  .ok { font-size: 24px; }
+  .icon-btn { width: 48px; height: 48px; }
+  .icon-btn svg { width: 28px; height: 28px; }
+  .grid3, .grid4, .volume { grid-gap: 14px; }
+  .status { font-size: 16px; padding: 10px 16px; }
+  .sheet { width: 480px; }
+}
+@supports (height: 1dvh) {
+  @media (min-width: 700px) {
+    .remote { min-height: 100dvh; --pad: min(calc(50vw - 90px), 440px, calc(100dvh - 330px)); }
+  }
+}

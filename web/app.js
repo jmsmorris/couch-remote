@@ -7,6 +7,24 @@ const store = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+// ---- Fallbacks so older iPads (iOS 12-15) work too ----
+function timeoutSignal(ms) {
+  if (window.AbortSignal && AbortSignal.timeout) return AbortSignal.timeout(ms);
+  if (!window.AbortController) return undefined;
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+}
+function openSheet(el) {
+  if (el.hasAttribute('open')) return;
+  if (typeof el.showModal === 'function') el.showModal();
+  else { el.classList.add('fallback'); el.setAttribute('open', ''); }
+}
+function closeSheet(el) {
+  if (typeof el.close === 'function') el.close();
+  else el.removeAttribute('open');
+}
 let bridgeUrl = store.get('bridgeUrl');
 let bridgeKey = store.get('bridgeKey');
 let target = store.get('target') || 'firetv';
@@ -39,7 +57,7 @@ async function api(path, body) {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: `Bearer ${bridgeKey}`, ...(body && { 'Content-Type': 'application/json' }) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(10000),
+    signal: timeoutSignal(10000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Bridge error ${res.status}`);
@@ -51,13 +69,13 @@ function send(path, body) {
     () => setStatus('ok'),
     (e) => {
       toast(friendly(e));
-      if (e.name === 'TimeoutError' || e instanceof TypeError) setStatus('bad');
+      if (e.name === 'TimeoutError' || e.name === 'AbortError' || e instanceof TypeError) setStatus('bad');
     },
   );
 }
 
 function friendly(e) {
-  if (e.name === 'TimeoutError') return 'The bridge took too long to answer';
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') return 'The bridge took too long to answer';
   if (e instanceof TypeError) return "Can't reach the bridge. Is the computer at home on?";
   return e.message;
 }
@@ -101,14 +119,15 @@ document.querySelectorAll('[data-key]').forEach((btn) => {
       clearTimeout(delay); clearInterval(repeat);
       btn.classList.remove('pressed');
     };
-    btn.addEventListener('pointerdown', (e) => {
+    const hasPointer = !!window.PointerEvent;
+    btn.addEventListener(hasPointer ? 'pointerdown' : 'touchstart', (e) => {
       e.preventDefault();
-      btn.setPointerCapture?.(e.pointerId);
+      if (hasPointer && btn.setPointerCapture) btn.setPointerCapture(e.pointerId);
       btn.classList.add('pressed');
       press(btn);
       delay = setTimeout(() => { repeat = setInterval(() => press(btn), 200); }, 450);
     });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => btn.addEventListener(t, stop));
+    (hasPointer ? ['pointerup', 'pointercancel', 'lostpointercapture'] : ['touchend', 'touchcancel']).forEach((t) => btn.addEventListener(t, stop));
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
   } else {
     btn.addEventListener('click', () => press(btn));
@@ -127,13 +146,14 @@ document.querySelectorAll('[data-scene]').forEach((btn) => {
 function renderLights(names) {
   store.set('lightScenes', JSON.stringify(names));
   const box = $('lightButtons');
-  box.replaceChildren(...names.map((name) => {
+  box.innerHTML = '';
+  names.forEach((name) => {
     const b = document.createElement('button');
     b.className = 'pill';
     b.textContent = name;
     b.addEventListener('click', () => send('/api/lights', { scene: name }));
-    return b;
-  }));
+    box.appendChild(b);
+  });
   $('lights').hidden = names.length === 0;
 }
 try { renderLights(JSON.parse(store.get('lightScenes') || '[]')); } catch {}
@@ -152,11 +172,13 @@ setTarget(target);
 // ---- Keyboard sheet ----
 $('openKeyboard').addEventListener('click', () => {
   $('kbInput').value = '';
-  $('keyboardSheet').showModal();
+  openSheet($('keyboardSheet'));
   $('kbInput').focus();
 });
-$('kbCancel').addEventListener('click', () => $('keyboardSheet').close());
-$('keyboardForm').addEventListener('submit', () => {
+$('kbCancel').addEventListener('click', () => closeSheet($('keyboardSheet')));
+$('keyboardForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  closeSheet($('keyboardSheet'));
   const text = $('kbInput').value;
   if (text) send('/api/text', { device: target, text });
 });
@@ -166,12 +188,14 @@ function openSettings() {
   $('setUrl').value = bridgeUrl;
   $('setKey').value = bridgeKey;
   $('deviceStatus').innerHTML = '';
-  if (!$('settingsSheet').open) $('settingsSheet').showModal();
+  openSheet($('settingsSheet'));
 }
 $('openSettings').addEventListener('click', openSettings);
 $('status').addEventListener('click', openSettings);
-$('setClose').addEventListener('click', () => $('settingsSheet').close());
-$('settingsForm').addEventListener('submit', () => {
+$('setClose').addEventListener('click', () => closeSheet($('settingsSheet')));
+$('settingsForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  closeSheet($('settingsSheet'));
   bridgeUrl = $('setUrl').value.trim();
   bridgeKey = $('setKey').value.trim();
   store.set('bridgeUrl', bridgeUrl);
