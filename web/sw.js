@@ -1,5 +1,5 @@
 // Network first so updates show up right away; cached copy if offline.
-const CACHE = 'couch-remote-v3';
+const CACHE = 'couch-remote-v4';
 const SHELL = ['/', '/styles.css', '/app.js', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {

@@ -70,7 +70,7 @@ async function api(path, body) {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: `Bearer ${bridgeKey}`, ...(body && { 'Content-Type': 'application/json' }) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: timeoutSignal(10000),
+    signal: timeoutSignal(path === '/api/picture' ? 25000 : 10000), // picture changes step through menus
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Bridge error ${res.status}`);
@@ -151,6 +151,14 @@ document.querySelectorAll('[data-app]').forEach((btn) => {
   btn.addEventListener('click', () => send('/api/app', { app: btn.dataset.app }));
 });
 
+// Picture mode: the bridge steps through the TV's * menu, which takes a few seconds.
+document.querySelectorAll('[data-picture]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    toast(`Setting the picture to ${btn.dataset.picture}...`, true);
+    send('/api/picture', { mode: btn.dataset.picture });
+  });
+});
+
 document.querySelectorAll('[data-scene]').forEach((btn) => {
   btn.addEventListener('click', () => send('/api/scene', { scene: btn.dataset.scene }));
 });
@@ -177,9 +185,12 @@ function setTarget(t) {
   store.set('target', t);
   document.querySelectorAll('.tab').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.target === t)));
   $('tvExtras').hidden = t !== 'roku';
+  $('remote').classList.toggle('tv-tab', t === 'roku');
   $('kbTarget').textContent = t === 'roku' ? 'TV' : 'Fire TV';
 }
 document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => setTarget(tab.dataset.target)));
+// The * button opens the TV's options menu, so the arrows should go to the TV next.
+document.querySelector('[data-key="star"]').addEventListener('click', () => setTarget('roku'));
 setTarget(target);
 
 // ---- Keyboard sheet ----

@@ -100,7 +100,16 @@ svg {
 /* TV extras */
 .tv-extras { display: grid; grid-gap: 8px; }
 .row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.row.inputs { grid-template-columns: repeat(4, 1fr); }
+.row.inputs { grid-template-columns: repeat(3, 1fr); }
+.row.four { grid-template-columns: repeat(4, 1fr); }
+.row.four .pill { padding: 0 6px; }
+/* Phones: the TV tab has two extra rows, so the d-pad gives up a little room */
+@media (max-width: 699px) {
+  .remote.tv-tab { --pad: min(calc(100vw - 32px), 300px, max(200px, calc(100vh - 712px))); }
+  @supports (height: 1dvh) {
+    .remote.tv-tab { --pad: min(calc(100vw - 32px), 300px, max(200px, calc(100dvh - 712px))); }
+  }
+}
 .pill {
   height: 44px; padding: 0 14px; border-radius: 12px;
   background: var(--surface); font-size: 15px; font-weight: 500; white-space: nowrap;

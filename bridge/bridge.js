@@ -437,6 +437,38 @@ async function showFireTv() {
   if (now.replace('.', '') !== want) await roku.press(config.fireTvInput);
 }
 
+// Picture mode has no direct command, so step through the TV's * menu:
+//   * menu:            Sleep timer, Picture settings, ...
+//   Picture settings:  Display brightness, Picture mode, ...
+//   Picture mode:      Low power, Standard, Vivid, Sports, Movie
+// Each list is entered at the top (Up presses stop there) and counted down
+// from, so it works whatever item the TV last remembered.
+const PICTURE_MODES = ['Low power', 'Standard', 'Vivid', 'Sports', 'Movie'];
+let pictureBusy = false;
+
+async function setPictureMode(name) {
+  const modes = config.pictureModes || PICTURE_MODES;
+  const index = modes.findIndex((m) => m.toLowerCase() === String(name).toLowerCase());
+  if (index < 0) throw new Error(`Unknown picture mode "${name}". Choices: ${modes.join(', ')}`);
+  if (pictureBusy) throw new Error('Already changing the picture mode');
+  pictureBusy = true;
+  const step = async (key, wait = 200) => { await roku.press(key); await sleep(wait); };
+  const top = async (n) => { for (let i = 0; i < n; i++) await step('up', 120); };
+  const down = async (n) => { for (let i = 0; i < n; i++) await step('down', 150); };
+  try {
+    await step('star', 1200);         // open the * menu
+    await top(6); await down(1);      // Picture settings
+    await step('ok', 1000);
+    await top(4); await down(1);      // Picture mode
+    await step('ok', 1000);
+    await top(modes.length + 1); await down(index);
+    await step('ok', 800);            // choose the mode
+    await step('star', 0);            // close the menu
+  } finally {
+    pictureBusy = false;
+  }
+}
+
 const SCENES = {
   // Turn the TV on, switch to the Fire TV's input and wake the Fire TV.
   async 'watch-firetv'() {
@@ -511,6 +543,12 @@ const server = http.createServer(async (req, res) => {
       const { app } = await readJson(req);
       log('firetv', `open ${app}`);
       await Promise.all([firetv.launch(String(app)), showFireTv().catch(() => {})]);
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/picture') {
+      const { mode } = await readJson(req);
+      log('roku', `picture mode ${mode}`);
+      await setPictureMode(String(mode));
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/lights') {
