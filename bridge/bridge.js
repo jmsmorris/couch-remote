@@ -379,8 +379,9 @@ const monkey = {
     await firetv.run('pkill -f com.android.commands.monkey 2>/dev/null; true');
     await sleep(500);
     let said = '';
-    const proc = spawn('adb', ['-s', serial, 'shell', 'monkey', '--port', String(MONKEY_PORT),
-      '--ignore-crashes', '--ignore-timeouts', '--ignore-security-exceptions'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // Exactly as tested on the Fire TV: Fire OS's monkey rejects the extra
+    // --ignore-* options and prints its usage text instead of starting.
+    const proc = spawn('adb', ['-s', serial, 'shell', 'monkey', '--port', String(MONKEY_PORT)], { stdio: ['ignore', 'pipe', 'pipe'] });
     const collect = (d) => { said = (said + d.toString()).slice(-400); };
     proc.stdout.on('data', collect);
     proc.stderr.on('data', collect);
