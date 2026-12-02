@@ -437,33 +437,52 @@ async function showFireTv() {
   if (now.replace('.', '') !== want) await roku.press(config.fireTvInput);
 }
 
-// Picture mode has no direct command, so step through the TV's * menu:
-//   * menu:            Sleep timer, Picture settings, ...
-//   Picture settings:  Display brightness, Picture mode, ...
-//   Picture mode:      Low power, Standard, Vivid, Sports, Movie
-// Each list is entered at the top (Up presses stop there) and counted down
-// from, so it works whatever item the TV last remembered.
+// Picture mode has no direct command, so step through the TV's * menu.
+// From the user's TV (menus wrap around, so "press Up until the top" doesn't work):
+//   * menu opens on:           Sleep timer        -> Down 1 = Picture settings
+//   Picture settings opens on: Display brightness -> Down 1 = Picture mode
+//   Picture mode opens on the current mode: Low power, Standard, Vivid, Sports, Movie
+// The TV can't report its current mode, so the bridge remembers the last mode
+// it set for each input (state.json), starting from config.defaultPictureMode.
 const PICTURE_MODES = ['Low power', 'Standard', 'Vivid', 'Sports', 'Movie'];
+const STATE_PATH = path.join(path.dirname(CONFIG_PATH), 'state.json');
 let pictureBusy = false;
+
+function loadState() {
+  try { return JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')); } catch { return {}; }
+}
+function saveState(st) {
+  fs.writeFileSync(STATE_PATH, JSON.stringify(st, null, 2) + '\n');
+}
 
 async function setPictureMode(name) {
   const modes = config.pictureModes || PICTURE_MODES;
-  const index = modes.findIndex((m) => m.toLowerCase() === String(name).toLowerCase());
-  if (index < 0) throw new Error(`Unknown picture mode "${name}". Choices: ${modes.join(', ')}`);
+  const target = modes.findIndex((m) => m.toLowerCase() === String(name).toLowerCase());
+  if (target < 0) throw new Error(`Unknown picture mode "${name}". Choices: ${modes.join(', ')}`);
   if (pictureBusy) throw new Error('Already changing the picture mode');
   pictureBusy = true;
-  const step = async (key, wait = 200) => { await roku.press(key); await sleep(wait); };
-  const top = async (n) => { for (let i = 0; i < n; i++) await step('up', 120); };
-  const down = async (n) => { for (let i = 0; i < n; i++) await step('down', 150); };
+  const delay = config.menuDelay || 450; // the TV drops presses that come too fast
+  const step = async (key, wait = delay) => { await roku.press(key); await sleep(wait); };
   try {
-    await step('star', 1200);         // open the * menu
-    await top(6); await down(1);      // Picture settings
-    await step('ok', 1000);
-    await top(4); await down(1);      // Picture mode
-    await step('ok', 1000);
-    await top(modes.length + 1); await down(index);
-    await step('ok', 800);            // choose the mode
-    await step('star', 0);            // close the menu
+    const input = (await roku.activeApp().catch(() => '')) || 'unknown';
+    const st = loadState();
+    st.pictureMode ||= {};
+    const currentName = st.pictureMode[input] || config.defaultPictureMode || 'Low power';
+    const current = Math.max(0, modes.findIndex((m) => m.toLowerCase() === currentName.toLowerCase()));
+    const downs = (target - current + modes.length) % modes.length;
+
+    await step('star', 1500);               // open the * menu (on Sleep timer)
+    await step('down');                     // Picture settings
+    await step('ok', 1500);                 // (on Display brightness)
+    await step('down');                     // Picture mode
+    await step('ok', 1500);                 // (on the current mode)
+    for (let i = 0; i < downs; i++) await step('down');
+    await step('ok', 1000);                 // choose the mode
+    await step('star', 0);                  // close the menu
+
+    st.pictureMode[input] = modes[target];
+    saveState(st);
+    log('roku', `picture mode ${currentName} -> ${modes[target]} on ${input}`);
   } finally {
     pictureBusy = false;
   }
