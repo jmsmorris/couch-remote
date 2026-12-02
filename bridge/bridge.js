@@ -365,7 +365,7 @@ const monkey = {
 
   startSoon() {
     if (!this.enabled() || this.starting || this.sock) return;
-    if (Date.now() - this.lastFail < 30000) return; // after a failed start, wait before retrying
+    if (Date.now() - this.lastFail < 15000) return; // after a failed start, wait before retrying
     this.starting = this.start()
       .then(() => console.log('  Fire TV fast keys: on'))
       .catch((e) => { this.lastFail = Date.now(); this.down(); console.log(`  Fire TV fast keys unavailable for now (${e.message}); using the slower method.`); })
@@ -375,29 +375,46 @@ const monkey = {
   async start() {
     const serial = firetv.serial();
     await firetv.ensureShell();
+    // Stop any copy left over from an earlier run, which would hold the port.
     await firetv.run('pkill -f com.android.commands.monkey 2>/dev/null; true');
+    await sleep(500);
+    let said = '';
     const proc = spawn('adb', ['-s', serial, 'shell', 'monkey', '--port', String(MONKEY_PORT),
-      '--ignore-crashes', '--ignore-timeouts', '--ignore-security-exceptions'], { stdio: 'ignore' });
-    proc.on('exit', () => { if (this.proc === proc) this.down('stopped'); });
+      '--ignore-crashes', '--ignore-timeouts', '--ignore-security-exceptions'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const collect = (d) => { said = (said + d.toString()).slice(-400); };
+    proc.stdout.on('data', collect);
+    proc.stderr.on('data', collect);
+    let exited = false;
+    proc.on('exit', () => { exited = true; if (this.proc === proc) this.down('stopped'); });
     proc.on('error', () => {});
     this.proc = proc;
-    await sleep(2000); // give it time to start listening
+
     const fwd = await adb(['-s', serial, 'forward', `tcp:${MONKEY_LOCAL}`, `tcp:${MONKEY_PORT}`]);
     if (fwd.err) throw new Error(`adb forward failed: ${fwd.out}`);
-    const sock = await new Promise((resolve, reject) => {
-      const c = net.connect({ host: '127.0.0.1', port: MONKEY_LOCAL });
-      c.once('connect', () => resolve(c));
-      c.once('error', reject);
-    });
-    sock.setNoDelay(true);
-    sock.on('data', () => {});
-    sock.on('error', () => {});
-    sock.on('close', () => { if (this.sock === sock) this.down('connection closed'); });
-    // adb accepts the local connection even if nothing is listening on the
-    // Fire TV yet; in that case it closes straight away.
-    await sleep(500);
-    if (sock.destroyed) throw new Error('it closed the connection');
-    this.sock = sock;
+
+    // It can take a few seconds to start on the Fire TV. Until it's listening,
+    // adb accepts our connection and then closes it straight away, so keep
+    // trying until a connection stays open.
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      if (exited) throw new Error(`it exited${said.trim() ? ': ' + said.trim().split('\n').pop() : ''}`);
+      await sleep(800);
+      const sock = await new Promise((resolve) => {
+        const c = net.connect({ host: '127.0.0.1', port: MONKEY_LOCAL });
+        c.once('connect', () => resolve(c));
+        c.once('error', () => resolve(null));
+      });
+      if (!sock) continue;
+      sock.on('error', () => {});
+      await sleep(600);
+      if (sock.destroyed) continue;
+      sock.setNoDelay(true);
+      sock.on('data', () => {});
+      sock.on('close', () => { if (this.sock === sock) this.down('connection closed'); });
+      this.sock = sock;
+      return;
+    }
+    throw new Error(`it didn't start listening within 12 seconds${said.trim() ? ' (' + said.trim().split('\n').pop() + ')' : ''}`);
   },
 
   down(why) {
@@ -410,8 +427,18 @@ const monkey = {
   },
 };
 
-process.on('SIGINT', () => { monkey.down(); process.exit(0); });
-process.on('SIGTERM', () => { monkey.down(); process.exit(0); });
+// On exit, also stop the tool on the Fire TV so the next start finds the port free.
+function shutdown() {
+  if (monkey.proc && config.fireTvIp) {
+    try {
+      require('child_process').spawnSync('adb', ['-s', `${config.fireTvIp}:5555`, 'shell', 'pkill -f com.android.commands.monkey'], { timeout: 3000 });
+    } catch {}
+  }
+  monkey.down();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 // ---------------------------------------------------------------- routing ---
 
