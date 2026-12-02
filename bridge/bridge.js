@@ -489,7 +489,10 @@ async function setPictureMode(name) {
   if (target < 0) throw new Error(`Unknown picture mode "${name}". Choices: ${modes.join(', ')}`);
   if (pictureBusy) throw new Error('Already changing the picture mode');
   pictureBusy = true;
-  const delay = config.menuDelay || 450; // the TV drops presses that come too fast
+  // The TV drops presses that arrive too fast, especially while a menu is
+  // still sliding in. Both are adjustable in config.json.
+  const delay = config.menuDelay || 700;      // between presses within a menu
+  const opening = config.menuOpenDelay || 2200; // after opening a menu
   const step = async (key, wait = delay) => { await roku.press(key); await sleep(wait); };
   try {
     const input = (await roku.activeApp().catch(() => '')) || 'unknown';
@@ -499,13 +502,13 @@ async function setPictureMode(name) {
     const current = Math.max(0, modes.findIndex((m) => m.toLowerCase() === currentName.toLowerCase()));
     const downs = (target - current + modes.length) % modes.length;
 
-    await step('star', 1500);               // open the * menu (on Sleep timer)
+    await step('star', opening);            // open the * menu (on Sleep timer)
     await step('down');                     // Picture settings
-    await step('ok', 1500);                 // (on Display brightness)
+    await step('ok', opening);              // (on Display brightness)
     await step('down');                     // Picture mode
-    await step('ok', 1500);                 // (on the current mode)
+    await step('ok', opening);              // (on the current mode)
     for (let i = 0; i < downs; i++) await step('down');
-    await step('ok', 1000);                 // choose the mode
+    await step('ok', 1200);                 // choose the mode
     await step('star', 0);                  // close the menu
 
     st.pictureMode[input] = modes[target];
