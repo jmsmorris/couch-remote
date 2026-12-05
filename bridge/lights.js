@@ -41,7 +41,9 @@ module.exports = function makeLights(config, saveConfig, MOCK) {
     async groupId(name) {
       if (/^\d+$/.test(String(name))) return String(name);
       this._groups ||= await this.get('/groups');
-      const hit = Object.entries(this._groups).find(([, g]) => g.name.toLowerCase() === String(name).toLowerCase());
+      // Compare loosely: ignore case and curly vs straight apostrophes ("Taryn’s Office").
+      const norm = (x) => String(x).toLowerCase().replace(/[\u2018\u2019\u02bc`]/g, "'").trim();
+      const hit = Object.entries(this._groups).find(([, g]) => norm(g.name) === norm(name));
       if (!hit) { this._groups = null; throw new Error(`No Hue room or zone called "${name}"`); }
       return hit[0];
     },
