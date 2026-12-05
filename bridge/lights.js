@@ -20,6 +20,22 @@
 const net = require('net');
 const dgram = require('dgram');
 const readline = require('readline');
+const os = require('os');
+
+// Broadcast addresses to search on: the general one plus each local network's
+// own (some Macs only send the general one out of one interface).
+function broadcastAddresses() {
+  const out = new Set(['255.255.255.255']);
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+      const ip = a.address.split('.').map(Number);
+      const mask = a.netmask.split('.').map(Number);
+      out.add(ip.map((b, i) => (b & mask[i]) | (~mask[i] & 255)).join('.'));
+    }
+  }
+  return [...out];
+}
 
 module.exports = function makeLights(config, saveConfig, MOCK) {
   const cfg = () => (config.lights ||= { hueIp: '', hueUser: '', scenes: {} });
@@ -153,12 +169,45 @@ module.exports = function makeLights(config, saveConfig, MOCK) {
         sock.bind(() => {
           sock.setBroadcast(true);
           const q = kasaEncrypt(JSON.stringify({ system: { get_sysinfo: {} } }));
-          for (let i = 0; i < 3; i++) setTimeout(() => sock.send(q, 9999, '255.255.255.255'), i * 500);
+          for (let i = 0; i < 3; i++) {
+            setTimeout(() => broadcastAddresses().forEach((b) => sock.send(q, 9999, b, () => {})), i * 500);
+          }
         });
         setTimeout(() => { sock.close(); resolve(found); }, ms);
       });
     },
   };
+
+  // Newer Kasa devices (and Tapo) don't answer the old search. They answer a
+  // small binary query on port 20002 with their model and how they're
+  // controlled ("KLAP" = needs the Kasa account login).
+  function findNewKasa(ms = 3000) {
+    return new Promise((resolve) => {
+      const found = new Map();
+      const sock = dgram.createSocket('udp4');
+      sock.on('message', (msg, rinfo) => {
+        try {
+          const r = JSON.parse(msg.subarray(16).toString()).result;
+          found.set(r.ip || rinfo.address, {
+            model: r.device_model,
+            type: r.device_type,
+            mac: r.mac,
+            encrypt: (r.mgt_encrypt_schm && r.mgt_encrypt_schm.encrypt_type) || '?',
+            lv: r.mgt_encrypt_schm && r.mgt_encrypt_schm.lv,
+          });
+        } catch {}
+      });
+      sock.on('error', () => resolve(found));
+      sock.bind(() => {
+        sock.setBroadcast(true);
+        const q = Buffer.from('020000010000000000000000463cb5d3', 'hex');
+        for (let i = 0; i < 3; i++) {
+          setTimeout(() => broadcastAddresses().forEach((b) => sock.send(q, 20002, b, () => {})), i * 500);
+        }
+      });
+      setTimeout(() => { sock.close(); resolve(found); }, ms);
+    });
+  }
 
   // --------------------------------------------------------- scenes ---
 
@@ -206,7 +255,13 @@ module.exports = function makeLights(config, saveConfig, MOCK) {
 
     console.log('\nLooking for Kasa devices (3 seconds)...');
     const found = await kasa.find();
-    if (!found.size) console.log('  None answered. Newer Kasa devices use a login-protected method and will not show up here.');
+    const newer = await findNewKasa();
+    for (const ip of found.keys()) newer.delete(ip);
+    if (!found.size && !newer.size) console.log('  None answered. Check the Kasa devices are on the same Wi-Fi as this computer.');
+    for (const [ip, d] of newer) {
+      const kind = /BULB/i.test(d.type) ? 'bulb' : /SWITCH/i.test(d.type) ? 'switch' : /PLUG/i.test(d.type) ? 'plug' : d.type;
+      console.log(`  - ${d.model}  ${ip}  ${kind}  (newer type: ${d.type}, ${d.encrypt}${d.lv ? ' v' + d.lv : ''}; needs Kasa login)`);
+    }
     for (const [ip, info] of found) {
       const kind = info.mic_type || info.type || '';
       const dims = kind.includes('BULB') ? (info.is_dimmable ? 'dimmable bulb' : 'bulb') : ('brightness' in info ? 'dimmer switch' : 'plug/switch');
