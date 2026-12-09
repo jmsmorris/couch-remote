@@ -252,6 +252,7 @@ const firetv = {
   // `input keyevent` is slow on Fire TV (it starts a small Java program each
   // time), so presses that arrive while one is running are batched together.
   press(key) {
+    if (key === 'home') return this.home();
     const code = FIRETV_KEYS[key];
     if (code === undefined) return Promise.reject(new Error(`Unknown Fire TV key: ${key}`));
     return new Promise((resolve, reject) => {
@@ -287,7 +288,7 @@ const firetv = {
 
   async packages() {
     if (this._pkgs && Date.now() - this._pkgsAt < 10 * 60 * 1000) return this._pkgs;
-    const out = MOCK ? 'package:com.example.oneclicktv\npackage:ca.cbc.gem\npackage:com.apple.atve.amazon.appletv\npackage:com.teamsmart.videomanager.tv' : await this.run('pm list packages');
+    const out = MOCK ? 'package:com.example.oneclicktv\npackage:ca.cbc.gem\npackage:com.apple.atve.amazon.appletv\npackage:com.teamsmart.videomanager.tv\npackage:com.spocky.projengmenu' : await this.run('pm list packages');
     this._pkgs = out.split(/\s+/).filter((l) => l.startsWith('package:')).map((l) => l.slice(8));
     this._pkgsAt = Date.now();
     return this._pkgs;
@@ -312,6 +313,31 @@ const firetv = {
       this._pkgs = null;
       throw new Error(`Couldn't open ${FIRETV_APPS[id]?.name || id} (${pkg})`);
     }
+  },
+
+  // Home opens the launcher app (e.g. Projectivy) when one is installed, like
+  // the physical remote does. "fireTvHomeApp" in config.json can name another
+  // package, or be false to always use Fire TV's own home screen.
+  async homeApp() {
+    if (config.fireTvHomeApp === false) return '';
+    if (config.fireTvHomeApp) return config.fireTvHomeApp;
+    return (await this.packages()).find((p) => /projengmenu|projectivy/i.test(p)) || '';
+  },
+
+  async home() {
+    const pkg = await this.homeApp().catch(() => '');
+    if (pkg) {
+      const out = await this.run(
+        `monkey -p ${pkg} -c android.intent.category.LEANBACK_LAUNCHER -c android.intent.category.LAUNCHER 1 2>&1`,
+      );
+      if (!/No activities found|monkey aborted/i.test(out || '')) return;
+      this._pkgs = null;
+      console.log(`           (Couldn't open ${pkg} for Home; using Fire TV's home screen)`);
+    }
+    return new Promise((resolve, reject) => {
+      this.queue.push({ code: FIRETV_KEYS.home, resolve, reject });
+      this.drain();
+    });
   },
 
   async text(str) {
