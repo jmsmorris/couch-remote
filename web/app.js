@@ -142,6 +142,28 @@ document.querySelectorAll('[data-key]').forEach((btn) => {
     });
     (hasPointer ? ['pointerup', 'pointercancel', 'lostpointercapture'] : ['touchend', 'touchcancel']).forEach((t) => btn.addEventListener(t, stop));
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  } else if (btn.dataset.holdKey) {
+    // Tap sends the normal key; press and hold sends a second one. Home uses
+    // this: tap opens Projectivy, hold opens the Fire TV's own home screen.
+    let timer, held = false;
+    const cancel = () => clearTimeout(timer);
+    const hasPointer = !!window.PointerEvent;
+    btn.addEventListener(hasPointer ? 'pointerdown' : 'touchstart', () => {
+      held = false;
+      cancel();
+      timer = setTimeout(() => {
+        if (deviceOf(btn) !== 'firetv') return;
+        held = true;
+        toast('Fire TV home screen', true);
+        send('/api/press', { device: 'firetv', key: btn.dataset.holdKey });
+      }, 600);
+    });
+    (hasPointer ? ['pointerup', 'pointercancel', 'pointerleave'] : ['touchend', 'touchcancel']).forEach((t) => btn.addEventListener(t, cancel));
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    btn.addEventListener('click', () => {
+      if (held) { held = false; return; }
+      press(btn);
+    });
   } else {
     btn.addEventListener('click', () => press(btn));
   }

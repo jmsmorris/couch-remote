@@ -112,7 +112,7 @@ Kasa account login are not supported yet.
 | `rokuIp` / `fireTvIp` | Device addresses on the home network |
 | `fireTvInput` | TV input the Fire TV is plugged into (`InputHDMI1` … `InputHDMI4`), used by "Watch Fire TV" |
 | `fireTvFastKeys` | `true` (default) keeps Android's "monkey" tool running on the Fire TV for near-instant presses; `false` uses the slower `input keyevent` only |
-| `fireTvHomeApp` | What the Home button opens on the Fire TV tab. Unset (default): Projectivy Launcher if it's installed, otherwise Fire TV's home screen. A package name opens that app; `false` always uses Fire TV's home screen |
+| `fireTvHomeApp` | What the Home button opens on the Fire TV tab. Unset (default): Projectivy Launcher if it's installed, otherwise Fire TV's home screen. A package name opens that app; `false` always uses Fire TV's home screen. Pressing and holding Home always opens Fire TV's own home screen |
 | `volumeTarget` | Where volume buttons go: `firetv`, `roku` or `none` |
 | `key` | Shared secret; delete it and restart to generate a new one (then re-pair phones) |
 | `publicUrl` / `webAppUrl` | Used to build the pairing link |
