@@ -253,6 +253,7 @@ const firetv = {
   // time), so presses that arrive while one is running are batched together.
   press(key) {
     if (key === 'home') return this.home();
+    if (key === 'firetvhome') return this.fireTvHome();
     const code = FIRETV_KEYS[key];
     if (code === undefined) return Promise.reject(new Error(`Unknown Fire TV key: ${key}`));
     return new Promise((resolve, reject) => {
@@ -306,13 +307,25 @@ const firetv = {
 
   async launch(id) {
     const pkg = await this.findApp(id);
-    const out = await this.run(
-      `input keyevent 224; monkey -p ${pkg} -c android.intent.category.LEANBACK_LAUNCHER -c android.intent.category.LAUNCHER 1 2>&1`,
-    );
-    if (/No activities found|monkey aborted/i.test(out || '')) {
+    await this.run('input keyevent 224'); // wake the TV if it's asleep
+    if (!(await this.open(pkg))) {
       this._pkgs = null;
       throw new Error(`Couldn't open ${FIRETV_APPS[id]?.name || id} (${pkg})`);
     }
+  },
+
+  // Opens an app's TV home screen with Android's normal launch command. Falls
+  // back to "monkey", which can hang while the fast-keys monkey is running.
+  async open(pkg, category = 'LEANBACK_LAUNCHER') {
+    const ok = (out) => /Starting:/.test(out || '') && !/Error/i.test(out || '');
+    for (const cat of [category, 'LAUNCHER']) {
+      const out = await this.run(`am start -a android.intent.action.MAIN -c android.intent.category.${cat} -p ${pkg} 2>&1`);
+      if (MOCK || ok(out)) return true;
+    }
+    const out = await this.run(
+      `timeout 5 monkey -p ${pkg} -c android.intent.category.LEANBACK_LAUNCHER -c android.intent.category.LAUNCHER 1 2>&1`,
+    );
+    return /Events injected: 1/.test(out || '');
   },
 
   // Home opens the launcher app (e.g. Projectivy) when one is installed, like
@@ -327,13 +340,18 @@ const firetv = {
   async home() {
     const pkg = await this.homeApp().catch(() => '');
     if (pkg) {
-      const out = await this.run(
-        `monkey -p ${pkg} -c android.intent.category.LEANBACK_LAUNCHER -c android.intent.category.LAUNCHER 1 2>&1`,
-      );
-      if (!/No activities found|monkey aborted/i.test(out || '')) return;
+      if (await this.open(pkg)) return;
       this._pkgs = null;
       console.log(`           (Couldn't open ${pkg} for Home; using Fire TV's home screen)`);
     }
+    return this.fireTvHome();
+  },
+
+  // Fire TV's own home screen, opened directly so a launcher app that catches
+  // the Home key (like Projectivy) can't redirect it.
+  async fireTvHome() {
+    const out = await this.run('am start -a android.intent.action.MAIN -c android.intent.category.HOME -p com.amazon.tv.launcher 2>&1');
+    if (MOCK || (/Starting:/.test(out || '') && !/Error/i.test(out || ''))) return;
     return new Promise((resolve, reject) => {
       this.queue.push({ code: FIRETV_KEYS.home, resolve, reject });
       this.drain();
