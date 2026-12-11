@@ -137,6 +137,20 @@ const FIRETV_APPS = {
   smarttube: { name: 'SmartTube', match: /smarttube|teamsmart|liskovsoft/i },
 };
 
+// Reads `dumpsys package <pkg>` and returns "pkg/activity" for the activity
+// whose intent filter has MAIN plus LEANBACK_LAUNCHER (preferred) or LAUNCHER.
+function parseLaunchActivity(text, pkg) {
+  const found = {};
+  let current = null;
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(/^\s*[0-9a-f]+\s+(\S+\/\S+)\s+filter\b/);
+    if (m) { current = m[1].startsWith(pkg + '/') ? m[1] : null; continue; }
+    const c = current && line.match(/Category: "android\.intent\.category\.(LEANBACK_LAUNCHER|LAUNCHER)"/);
+    if (c && !found[c[1]]) found[c[1]] = current;
+  }
+  return found.LEANBACK_LAUNCHER || found.LAUNCHER || '';
+}
+
 function adb(args, timeout = 8000) {
   return new Promise((resolve) => {
     execFile('adb', args, { timeout }, (err, stdout, stderr) => {
@@ -314,18 +328,32 @@ const firetv = {
     }
   },
 
-  // Opens an app's TV home screen with Android's normal launch command. Falls
-  // back to "monkey", which can hang while the fast-keys monkey is running.
+  // Opens an app's TV home screen by its exact activity name, the way a
+  // launcher does. Falls back to a by-category launch, then to "monkey" (which
+  // can hang while the fast-keys monkey is running).
   async open(pkg, category = 'LEANBACK_LAUNCHER') {
-    const ok = (out) => /Starting:/.test(out || '') && !/Error/i.test(out || '');
+    const started = (out) => /Starting:/.test(out || '') && !/Error/i.test(out || '');
+    const comp = await this.launchActivity(pkg).catch(() => '');
+    if (comp && started(await this.run(`am start -n ${comp} 2>&1`))) return true;
     for (const cat of [category, 'LAUNCHER']) {
       const out = await this.run(`am start -a android.intent.action.MAIN -c android.intent.category.${cat} -p ${pkg} 2>&1`);
-      if (MOCK || ok(out)) return true;
+      if (MOCK || started(out)) return true;
     }
     const out = await this.run(
       `timeout 5 monkey -p ${pkg} -c android.intent.category.LEANBACK_LAUNCHER -c android.intent.category.LAUNCHER 1 2>&1`,
     );
     return /Events injected: 1/.test(out || '');
+  },
+
+  // Finds the activity an app shows on the TV home screen (LEANBACK_LAUNCHER),
+  // or its phone-style launcher activity, from `dumpsys package`.
+  async launchActivity(pkg) {
+    this._comps ||= {};
+    if (this._comps[pkg]) return this._comps[pkg];
+    if (MOCK) return '';
+    const comp = parseLaunchActivity(await this.run(`dumpsys package ${pkg}`), pkg);
+    if (comp) this._comps[pkg] = comp;
+    return comp;
   },
 
   // Home opens the launcher app (e.g. Projectivy) when one is installed, like
